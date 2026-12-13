@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Интерактивная гипербола</title>
+<style>
+    body {
+        font-family: 'Segoe UI', Tahoma, sans-serif;
+        background-color: #f4f7f6;
+        color: #333;
+        margin: 0;
+        padding: 20px;
+        display: flex;
+        justify-content: center;
+    }
+    .container {
+        display: flex;
+        gap: 25px;
+        max-width: 1200px;
+        background: white;
+        padding: 25px;
+        border-radius: 15px;
+        box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+    }
+    .controls { flex: 1; min-width: 320px; }
+    .graph-area { flex: 1.3; display: flex; flex-direction: column; align-items: center; }
+    h2 { margin-top: 0; color: #2c3e50; }
+    h3 { color: #2980b9; margin-bottom: 10px; border-bottom: 2px solid #eee; padding-bottom: 5px; }
+    
+    .param { margin-bottom: 15px; }
+    .param label { display: block; font-weight: bold; margin-bottom: 5px; font-size: 1.1em; }
+    .param input[type="range"] { width: 65%; vertical-align: middle; }
+    .param input[type="number"] { width: 60px; padding: 5px; text-align: center; font-size: 1em; border: 1px solid #ccc; border-radius: 5px; }
+    
+    .info-box {
+        background: #f8f9fa;
+        padding: 12px;
+        border-radius: 8px;
+        border-left: 4px solid #2980b9;
+        margin-bottom: 15px;
+        font-size: 0.95em;
+        line-height: 1.6;
+    }
+    .info-box b { color: #c0392b; }
+    
+    .x-input-group { display: flex; gap: 10px; margin-bottom: 15px; align-items: center; }
+    .x-input-group input { flex: 1; padding: 8px; font-size: 1em; border: 1px solid #ccc; border-radius: 5px; }
+    
+    button {
+        padding: 8px 15px;
+        background-color: #2980b9;
+        color: white;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+        font-size: 0.95em;
+    }
+    button:hover { background-color: #3498db; }
+    .btn-clear { background-color: #e74c3c; }
+    .btn-clear:hover { background-color: #c0392b; }
+
+    #calculation-log {
+        max-height: 180px;
+        overflow-y: auto;
+        background: #f8f9fa;
+        padding: 10px;
+        border-radius: 8px;
+        border: 1px solid #e9ecef;
+        font-size: 0.9em;
+    }
+    #calculation-log p {
+        margin: 5px 0;
+        padding: 5px;
+        background: white;
+        border-left: 3px solid #2ecc71;
+        border-radius: 3px;
+    }
+    
+    canvas { border: 1px solid #ddd; border-radius: 8px; background-color: #fff; }
+</style>
+</head>
+<body>
+
+<div class="container">
+    <div class="controls">
+        <h2>Гипербола</h2>
+        <div id="formula-display" style="font-size: 1.3em; font-weight: bold; color: #2980b9; margin-bottom: 15px; text-align: center;">
+            y = 1/x
+        </div>
+        
+        <div class="param">
+            <label>Коэффициент k: <span id="k-val">1</span></label>
+            <input type="range" id="k-slider" min="-10" max="10" step="0.1" value="1">
+            <input type="number" id="k-input" value="1" step="0.1">
+        </div>
+
+        <div id="info-panel" class="info-box"></div>
+
+        <hr style="margin: 20px 0;">
+        <h3>Подставим значение X</h3>
+        <div class="x-input-group">
+            <input type="number" id="x-val" placeholder="Введите X (не 0!)" step="0.5">
+            <button id="add-point-btn">Найти Y</button>
+        </div>
+        <button id="clear-points-btn" class="btn-clear" style="width: 100%; margin-bottom: 15px;">Очистить точки</button>
+        
+        <h3>История вычислений:</h3>
+        <div id="calculation-log">
+            <p style="color: #7f8c8d; border-left-color: #bdc3c7;">Здесь будут ваши подстановки...</p>
+        </div>
+    </div>
+    
+    <div class="graph-area">
+        <canvas id="graphCanvas" width="600" height="600"></canvas>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('graphCanvas');
+    const ctx = canvas.getContext('2d');
+    const width = canvas.width, height = canvas.height;
+    const scale = 35;
+    const originX = width / 2, originY = height / 2;
+
+    let k = 1;
+    let points = [];
+
+    const kSlider = document.getElementById('k-slider');
+    const kInput = document.getElementById('k-input');
+    const kVal = document.getElementById('k-val');
+    const infoPanel = document.getElementById('info-panel');
+    const formulaDisplay = document.getElementById('formula-display');
+    const xValInput = document.getElementById('x-val');
+    const addPointBtn = document.getElementById('add-point-btn');
+    const clearPointsBtn = document.getElementById('clear-points-btn');
+    const logDiv = document.getElementById('calculation-log');
+
+    kSlider.addEventListener('input', () => {
+        kInput.value = kSlider.value;
+        kVal.textContent = kSlider.value;
+        k = parseFloat(kSlider.value);
+        draw();
+    });
+    kInput.addEventListener('input', () => {
+        kSlider.value = kInput.value;
+        kVal.textContent = kInput.value;
+        k = parseFloat(kInput.value);
+        draw();
+    });
+
+    function f(x) {
+        if (x === 0) return NaN;
+        return k / x;
+    }
+
+    addPointBtn.addEventListener('click', () => {
+        let x = parseFloat(xValInput.value);
+        if (isNaN(x)) { alert('Введите число для X'); return; }
+        if (x === 0) { 
+            alert('На ноль делить нельзя! Функция в точке x=0 не определена.'); 
+            return; 
+        }
+        let y = f(x);
+        points.push({ x: x, y: y });
+        
+        let logEntry = document.createElement('p');
+        logEntry.innerHTML = `При <b>x = ${x}</b>:<br>
+                              y = ${k} / (${x}) = <b>${Number.isInteger(y) ? y : y.toFixed(2)}</b>`;
+        if (logDiv.querySelector('p[style]')) logDiv.innerHTML = '';
+        logDiv.prepend(logEntry);
+        xValInput.value = '';
+        draw();
+    });
+
+    clearPointsBtn.addEventListener('click', () => {
+        points = [];
+        logDiv.innerHTML = '<p style="color: #7f8c8d; border-left-color: #bdc3c7;">Здесь будут ваши подстановки...</p>';
+        draw();
+    });
+
+    function drawGrid() {
+        ctx.strokeStyle = '#ecf0f1';
+        ctx.lineWidth = 1;
+        for (let x = -10; x <= 10; x++) {
+            let cx = originX + x * scale;
+            ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, height); ctx.stroke();
+        }
+        for (let y = -10; y <= 10; y++) {
+            let cy = originY - y * scale;
+            ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(width, cy); ctx.stroke();
+        }
+    }
+
+    function drawAxes() {
+        ctx.strokeStyle = '#2c3e50';
+        ctx.lineWidth = 2;
+        ctx.font = '12px Arial';
+        ctx.fillStyle = '#2c3e50';
+        ctx.beginPath(); ctx.moveTo(0, originY); ctx.lineTo(width, originY); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(originX, height); ctx.lineTo(originX, 0); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(width - 10, originY - 5); ctx.lineTo(width, originY); ctx.lineTo(width - 10, originY + 5); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(originX - 5, 10); ctx.lineTo(originX, 0); ctx.lineTo(originX + 5, 10); ctx.fill();
+        ctx.fillText('X', width - 15, originY - 10);
+        ctx.fillText('Y', originX + 10, 15);
+        for (let i = -8; i <= 8; i++) {
+            if (i !== 0) {
+                let cx = originX + i * scale, cy = originY - i * scale;
+                ctx.fillText(i, cx - 5, originY + 15);
+                ctx.fillText(i, originX + 5, cy + 4);
+            }
+        }
+        ctx.fillText('0', originX + 5, originY + 15);
+    }
+
+    function drawAsymptotes() {
+        // Подсветим оси как асимптоты
+        ctx.strokeStyle = 'rgba(155, 89, 182, 0.4)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        
+        // Ось Y (вертикальная асимптота)
+        ctx.beginPath();
+        ctx.moveTo(originX, 0);
+        ctx.lineTo(originX, height);
+        ctx.stroke();
+        
+        // Ось X (горизонтальная асимптота)
+        ctx.beginPath();
+        ctx.moveTo(0, originY);
+        ctx.lineTo(width, originY);
+        ctx.stroke();
+        
+        ctx.setLineDash([]);
+    }
+
+    function drawHyperbola() {
+        ctx.strokeStyle = '#2980b9';
+        ctx.lineWidth = 3;
+        
+        if (k === 0) return; // вырожденный случай
+        
+        // Рисуем две ветви отдельно, чтобы не было линии через асимптоту
+        // Ветвь 1: x > 0
+        ctx.beginPath();
+        let started = false;
+        for (let px = originX + 1; px <= width; px++) {
+            let x = (px - originX) / scale;
+            let y = f(x);
+            let py = originY - y * scale;
+            if (py > -2000 && py < height + 2000) {
+                if (!started) { ctx.moveTo(px, py); started = true; }
+                else ctx.lineTo(px, py);
+            }
+        }
+        ctx.stroke();
+        
+        // Ветвь 2: x < 0
+        ctx.beginPath();
+        started = false;
+        for (let px = 0; px < originX; px++) {
+            let x = (px - originX) / scale;
+            let y = f(x);
+            let py = originY - y * scale;
+            if (py > -2000 && py < height + 2000) {
+                if (!started) { ctx.moveTo(px, py); started = true; }
+                else ctx.lineTo(px, py);
+            }
+        }
+        ctx.stroke();
+    }
+
+    function drawPoints() {
+        points.forEach(p => {
+            let cx = originX + p.x * scale;
+            let cy = originY - p.y * scale;
+            ctx.strokeStyle = 'rgba(231, 76, 60, 0.4)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(cx, cy); ctx.lineTo(cx, originY);
+            ctx.moveTo(cx, cy); ctx.lineTo(originX, cy);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#e74c3c';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#c0392b';
+            ctx.font = 'bold 13px Arial';
+            ctx.fillText(`(${p.x}; ${Number.isInteger(p.y) ? p.y : p.y.toFixed(2)})`, cx + 8, cy - 8);
+        });
+    }
+
+    function updateInfo() {
+        if (k === 0) {
+            infoPanel.innerHTML = `⚠️ При <b>k = 0</b> функция не определена как гипербола.`;
+            formulaDisplay.textContent = 'y = 0/x (не определено)';
+            return;
+        }
+        formulaDisplay.textContent = k === 1 ? 'y = 1/x' : k === -1 ? 'y = -1/x' : `y = ${k}/x`;
+        
+        let quadrant = k > 0 ? 'I и III' : 'II и IV';
+        infoPanel.innerHTML = `
+            📍 <b>Область определения:</b> x ≠ 0<br>
+            📐 <b>Множество значений:</b> y ≠ 0<br>
+            🎯 <b>Ветви расположены</b> в четвертях: <b>${quadrant}</b><br>
+            🔄 <b>Симметрия:</b> относительно начала координат<br>
+            📊 <b>Функция нечётная:</b> f(-x) = -f(x)<br>
+            📉 <b>Асимптоты:</b> оси OX и OY
+        `;
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, width, height);
+        drawGrid();
+        drawAsymptotes();
+        drawAxes();
+        drawHyperbola();
+        drawPoints();
+        updateInfo();
+    }
+
+    draw();
+</script>
+
+</body>
+</html>
